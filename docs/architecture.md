@@ -194,13 +194,14 @@ M[address+3] = 0x78
 | 0 | `nop` | 不写寄存器/设备，PC 正常前进；不是停机 |
 | 1 | `in d` | 读取当前输入端口的 32 位值到 d |
 | 2 | `out b` | 使能输出，输出寄存器值或 U16 数字 |
-| 3 | `keyboard d` | 从键盘读取下一事件，没有事件为 0 |
-| 4 | `screen a, b` | a 的值为设置索引，b 为设置值；a 必须是寄存器，b 可为寄存器或 U16 |
-| 5 | `time_0 d` | 读取当前 64 位 Unix 纳秒时间，缓存完整快照，把低 32 位写到 d |
-| 6 | `time_1 d` | 把上一次快照高 32 位写到 d，不重新读当前时间 |
-| 7 | `counter d` | 把本条指令 PC 写到 d |
+| 3 | `screen a, b` | a 的值为设置索引，b 为设置值；a 必须是寄存器，b 可为寄存器或 U16 |
+| 4 | `read_event d` | 从输入事件监听设备读取一条 32 位打包事件 `(type << 24) \| value`，无事件时 `type = 255` (`0xff000000`) |
+| 5 | `set_events b` | 将寄存器值或 U16 写入 14 位事件监听掩码寄存器（bit 0..12 开关对应事件类型，bit 13 隐藏屏幕光标） |
+| 6 | `time_0 d` | 读取当前 64 位 Unix 纳秒时间，缓存完整快照，把低 32 位写到 d |
+| 7 | `time_1 d` | 把上一次快照高 32 位写到 d，不重新读当前时间 |
+| 8 | `counter d` | 把本条指令 PC 写到 d |
 
-`in` 是输入引脚，不是键盘事件队列。`out` 是硬件输出事件，不自动打印 ASCII 字符，也不等于写屏幕。
+`in` 是输入引脚，不是输入事件队列。`out` 是硬件输出事件，不自动打印 ASCII 字符，也不等于写屏幕。
 
 `time_1` 在首次 `time_0` 之前读到 0；两次 `time_0` 会使第二次快照替换第一次。读 64 位时间应按 `time_0 low` 再 `time_1 high` 的顺序，不能先读高位再读低位。来源：**IO/REF**。
 
@@ -223,21 +224,44 @@ ASCII 8 framebuffer 为 `offset + y*96 + x`，占用 3840 字节；ASCII 32 同�
 
 设置索引 2 随模式改变含义：ASCII 8 是前景色，Pixel 模式是分辨率。参考编译器的 `screen_foreground` 与 `screen_resolution` 都映射 2，由此不能推断冲突或新增寄存器。
 
-## 9. 键盘
+## 9. 输入事件设备（键盘与鼠标）
 
-Localized 模式下，**回车键码为 10，退格（BS）键码为 13**。因此按下事件分别是 `0x10a` 与 `0x10d`，不是按常见 PC ASCII 习惯把退格写成 8、回车写成 13。
+输入事件监听设备输出 8 位 **Event type** 和 24 位 **Event value**，`read_event` 指令将其拼接为 32 位值：`TTTTTTTT VVVVVVVV VVVVVVVV VVVVVVVV`。
 
-每次按键产生按下和松开两个事件。标准参考中事件格式是：低 8 位键码，bit 8 为是否按下；其余位不用于该格式。例如 `0x101` 是按下码 1，`0x001` 是松开码 1。无事件为 0，每次 `keyboard` 读取一项。
+| 类型编码 | 名称 | 说明 |
+| :---: | :--- | :--- |
+| `0` | `key_down` | 键盘按键按下（字符模式，尽量映射为 ASCII，如 `w → 0x77`；回车 `10`，退格 `13`，方向键 Up=1/Right=2/Down=3/Left=4） |
+| `1` | `key_up` | 键盘按键弹起（字符模式） |
+| `2` | `key_down_physical` | 键盘按键按下（键位模式，高 4 位行号 + 低 4 位列号，如空格 `0x53`） |
+| `3` | `key_up_physical` | 键盘按键弹起（键位模式） |
+| `4` / `5` | `mouse_left_down` / `mouse_left_up` | 鼠标左键按下 / 弹起 |
+| `6` / `7` | `mouse_right_down` / `mouse_right_up` | 鼠标右键按下 / 弹起 |
+| `8` / `9` | `mouse_middle_down` / `mouse_middle_up` | 鼠标中键按下 / 弹起 |
+| `10` / `11` | `mouse_scroll_down` / `mouse_scroll_up` | 鼠标滚轮向下 / 向上 |
+| `12` | `mouse_move` | 鼠标光标移动 |
+| `255` | `no_event` | 事件队列为空（`read_event` 返回 `0xff000000`） |
 
-- 本地化模式尽量按字符映射，如 `w → 0x77`。
-- 物理位置模式按行/列各 4 位编码，空格示例为 `0x53`。
-- Localized 模式方向键为 Up=1、Right=2、Down=3、Left=4，与 **REF** 的 Up/Right/Down 一致；物理位置模式仍遵循另一套位置编码。
-- 队列容量、重复按键策略、焦点行为以及切换模式时队列处理未由当前文本材料完全确定。
+- **监听设置（`set_events`）**：位向量控制监听开关。`bit 0..12` 分别开关类型 `0..12` 的事件，`bit 13` 置 1 时在鼠标悬停屏幕组件上方时隐藏系统光标。默认仅开启 `bit 0`（`key_down`）。
+- **鼠标坐标格式**：所有鼠标事件（`4..12`）的 24 位数据低 20 位由两个 10 位无符号坐标拼合：`YYYYYYYYYY XXXXXXXXXX`，即 `X = ev & 0x3ff`、`Y = (ev >> 10) & 0x3ff`。
+- **兼容说明**：C 头文件 [symphony.h](../include/symphony.h) 仍提供基于 `symphony_read_event()` 的内联兼容函数 `symphony_keyboard()`（`key_down` 转为 `0x100 | code`，`key_up` 转为 `code`，其他返回 `0`）。
 
 ## 10. 未定义与未验证项
 
-当前没有 `halt`、硬件异常入口、系统调用、浮点、原子操作、中断、硬件 signed-div、carry 指令或乘积高半部指令的 ISA 定义。不要把游戏可放置的 Halt 组件视为已存在的 `halt` 指令。
+基础 ISA 没有 `halt`、硬件异常入口、系统调用、浮点、原子操作、中断、硬件 signed-div、carry 指令或乘积高半部指令的 ISA 定义。不要把游戏可放置的 Halt 组件视为已存在的 `halt` 指令。
 
 `jmp self` 是运行中的无限循环，不是硬件停机。CPU 也不会识别 `main`、`return 0` 或程序文件结束。
 
 除零、取余零、移位 >=32、未定义 opcode、保留位变体、持久内存边界、非法屏幕参数、失去有效取指地址后的行为都不能由 ISA 表格自行补出。后续执行器对这些情况的诊断与硬件真实输出必须分别标记。
+
+## IRQ 参考模型
+
+扩展电路使用 [IRQ 版 ISA](../isa/spec.irq.isa)。用 `--irq` 启用控制寄存器、同步 `trap`、键盘 IRQ 和定时器 IRQ。默认 ISA 和旧程序的 `out` 行为保持原样。
+
+```bash
+python3 tools/symphony_machine.py asm/kernel_stack_irq_probe.asm --irq --binary build/kernel_stack_irq_probe.bin
+ctest --test-dir build -R '^irq$' --output-on-failure
+```
+
+- `--step-ns` 按指令推进虚拟时间。在 IRQ 模式中，`out` 同时记录输出和重装定时器。定时器每跨过一个 `2^20` 纳秒边界就减计数，跳过的边界合并计算。写零确认并停表。
+- 定时器优先于键盘。普通指令先提交，再按已选定的下一 PC 保存 `EPC`。同步 `trap` 优先于外设请求，`wrctl STATUS` 和 `iret` 提交时推迟外设 IRQ。
+- 入口在 `STATUS[1]=1` 时切到 `KSP`，返回时切回 `USP`。对控制寄存器 `KSP` 和 `USP` 的访问固定指向各自的栈指针。入口地址仍为 `0x100`。

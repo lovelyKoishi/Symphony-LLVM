@@ -28,12 +28,25 @@ def main():
     p.add_argument('--save-ir', type=Path)
     p.add_argument('--entry', default='main')
     p.add_argument('--stack-top', type=lambda s: int(s, 0), default=0x1000000)
+    p.add_argument('--code-base', type=lambda s: int(s, 0), default=0,
+                   help='load compiled code at this address, leaving space for startup assembly')
     p.add_argument('--data-base', type=lambda s: int(s, 0), default=0x10000)
+    p.add_argument('--clear-bss', action='store_true',
+                   help='clear uninitialized globals at startup')
+    p.add_argument('--irq', action='store_true', help='validate against the IRQ ISA')
+    p.add_argument('--linux-bflt', action='store_true',
+                   help='compile a relocatable Symphony Linux user executable')
+    p.add_argument('--linux-external-tls', action='store_true',
+                   help='let the Linux C entry initialize the thread pointer')
     args = p.parse_args()
     if not args.backend.is_file():
         p.error('backend not built: cmake -S . -B build -G Ninja && cmake --build build')
     if not shutil.which(args.clang):
         p.error(f'Clang not found: {args.clang}')
+    if args.linux_bflt and (args.tty or args.tty_display or args.gfx or args.libc):
+        p.error('Linux programs use Linux system calls and a separate runtime')
+    if args.linux_external_tls and not args.linux_bflt:
+        p.error('--linux-external-tls requires --linux-bflt')
     # Generate the correct endian/type layout from the frontend; never patch a
     # little-endian module after its layout-dependent optimizations have run.
     with tempfile.TemporaryDirectory(prefix='symphony-cc-') as tmp:
@@ -42,10 +55,13 @@ def main():
         command = [args.clang, '--target=armeb-none-eabi', '-march=armv7-a',
                    '-mfloat-abi=soft', '-std=c11', '-ffreestanding', '-fno-builtin',
                    '-fno-stack-protector', '-fno-vectorize', '-fno-slp-vectorize',
-                   '-fno-discard-value-names', '-S', '-emit-llvm', '-O' + args.O,
-                   '-I', str(ROOT / 'include')]
+                   '-fno-discard-value-names', '-S', '-emit-llvm', '-O' + args.O]
+        if not args.linux_bflt:
+            command.extend(['-I', str(ROOT / 'include')])
         for value in args.includes:
             command.extend(['-I', value])
+        if args.linux_bflt:
+            command.extend(['-I', str(ROOT / 'include')])
         for value in args.defines:
             command.extend(['-D', value])
         sources = list(args.sources)
@@ -70,13 +86,27 @@ def main():
             subprocess.run([args.llvm_link, '-S', *map(str, modules), '-o', str(ir)], check=True)
         if args.save_ir:
             shutil.copyfile(ir, args.save_ir)
-        subprocess.run([str(args.backend.resolve()), str(ir), '-o', str(asm),
+        backend_command = [str(args.backend.resolve()), str(ir), '-o', str(asm),
                         '--entry', args.entry, '--stack-top', str(args.stack_top),
-                        '--data-base', str(args.data_base)], check=True)
+                        '--code-base', str(args.code_base), '--data-base', str(args.data_base)]
+        if args.clear_bss:
+            backend_command.append('--clear-bss')
+        if args.linux_bflt:
+            backend_command.append('--flat-user')
+        if args.linux_external_tls:
+            backend_command.append('--flat-external-tls')
+        subprocess.run(backend_command, check=True)
         # Validate actual encoding/label ranges before delivering an output.
         from symphony_machine import assemble
-        assemble(asm.read_text(), ROOT / 'isa/spec.isa')
-        shutil.copyfile(asm, args.output)
+        isa = 'spec.irq.isa' if args.irq or args.linux_bflt else 'spec.isa'
+        program = assemble(asm.read_text(), ROOT / 'isa' / isa)
+        if args.linux_bflt:
+            text = Path(tmp) / 'program.bin'
+            text.write_bytes(program.image)
+            subprocess.run([sys.executable, str(ROOT / 'ports/linux/pack-flat.py'),
+                            str(text), str(args.output), '--layout', str(asm)], check=True)
+        else:
+            shutil.copyfile(asm, args.output)
 
 if __name__ == '__main__':
     try:

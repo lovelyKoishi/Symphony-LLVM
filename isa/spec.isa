@@ -39,28 +39,36 @@ out %a:U16(immediate)
 00010010 00000000 aaaaaaaa aaaaaaaa
 # 将立即数 %a 发送到标准输出设备。
 
-keyboard %a(register)
-00000011 aaaa0000 00000000 00000000
-# 读取一个键盘输入值并将其存入寄存器 %a。
-
 screen %a(register), %b(register)
-00000100 0000aaaa 0000bbbb 00000000
+00000011 0000aaaa 0000bbbb 00000000
 # 将寄存器 %b 的值写入显示屏的选项寄存器 %a。
 
 screen %a(register), %b:U16(immediate)
-00010100 0000aaaa bbbbbbbb bbbbbbbb
+00010011 0000aaaa bbbbbbbb bbbbbbbb
 # 将立即数 %b 写入显示屏的选项寄存器 %a。
 
+read_event %a(register)
+00000100 aaaa0000 00000000 00000000
+# 读取输入事件（高 8 位为类型，低 24 位为数据）并存入寄存器 %a。队列为空时类型为 255。
+
+set_events %b(register)
+00000101 00000000 0000bbbb 00000000
+# 将寄存器 %b 的值写入输入事件监听设置寄存器。
+
+set_events %a:U16(immediate)
+00010101 00000000 aaaaaaaa aaaaaaaa
+# 将立即数 %a 写入输入事件监听设置寄存器。
+
 time_0 %a(register)
-00000101 aaaa0000 00000000 00000000
+00000110 aaaa0000 00000000 00000000
 # 将系统时间的低 32 位数值写入寄存器 %a。
 
 time_1 %a(register)
-00000110 aaaa0000 00000000 00000000
+00000111 aaaa0000 00000000 00000000
 # 将系统时间的高 32 位数值写入寄存器 %a。
 
 counter %a(register)
-00000111 aaaa0000 00000000 00000000
+00001000 aaaa0000 00000000 00000000
 # 将程序计数器的值写入寄存器 %a。
 
 
@@ -214,23 +222,23 @@ load_8 %dest(register), [%adr(register)]
 
 load_8 %dest(register), [%adr:U16(immediate)]
 01110000 dddd0000 aaaaaaaa aaaaaaaa
-# 以寄存器 %adr 的值为地址，从主内存中读取 8 位数值，并存入寄存器 %dest。
+# 以立即数 %adr 为地址，从主内存中读取 8 位数值，并存入寄存器 %dest。
 
 load_16 %dest(register), [%adr(register)]
 01100001 dddd0000 0000aaaa 00000000
-# 以寄存器 %adr 的值为地址，从主内存中读取 8 位数值，并存入寄存器 %dest。
+# 以寄存器 %adr 的值为地址，从主内存中读取 16 位数值，并存入寄存器 %dest。
 
 load_16 %dest(register), [%adr:U16(immediate)]
 01110001 dddd0000 aaaaaaaa aaaaaaaa
-# 以寄存器 %adr 的值为地址，从主内存中读取 8 位数值，并存入寄存器 %dest。
+# 以立即数 %adr 为地址，从主内存中读取 16 位数值，并存入寄存器 %dest。
 
 load_32 %dest(register), [%adr(register)]
 01100010 dddd0000 0000aaaa 00000000
-# 以寄存器 %adr 的值为地址，从主内存中读取 8 位数值，并存入寄存器 %dest。
+# 以寄存器 %adr 的值为地址，从主内存中读取 32 位数值，并存入寄存器 %dest。
 
 load_32 %dest(register), [%adr:U16(immediate)]
 01110010 dddd0000 aaaaaaaa aaaaaaaa
-# 以寄存器 %adr 的值为地址，从主内存中读取 8 位数值，并存入寄存器 %dest。
+# 以立即数 %adr 为地址，从主内存中读取 32 位数值，并存入寄存器 %dest。
 
 pload %dest(register), [%adr(register)]
 01100011 dddd0000 0000aaaa 00000000
@@ -238,7 +246,7 @@ pload %dest(register), [%adr(register)]
 
 pload %dest(register), [%adr:U16(immediate)]
 01110011 dddd0000 aaaaaaaa aaaaaaaa
-# 以寄存器 %adr 的值为地址，从外存中读取 32 位数值，并存入寄存器 %dest。
+# 以立即数 %adr 为地址，从外存中读取 32 位数值，并存入寄存器 %dest。
 
 store_8 [%adr(register)], %value(register)
 01100100 0000vvvv 0000aaaa 00000000
@@ -246,23 +254,23 @@ store_8 [%adr(register)], %value(register)
 
 store_8 [%adr:U16(immediate)], %value(register)
 01110100 0000vvvv aaaaaaaa aaaaaaaa
-# 以寄存器 %adr 的值为地址，将寄存器 %value 的低 8 位值写入主内存。
+# 以立即数 %adr 为地址，将寄存器 %value 的低 8 位值写入主内存。
 
 store_16 [%adr(register)], %value(register)
 01100101 0000vvvv 0000aaaa 00000000
-# 以寄存器 %adr 的值为地址，将寄存器 %value 的低 8 位值写入主内存。
+# 以寄存器 %adr 的值为地址，将寄存器 %value 的低 16 位值写入主内存。
 
 store_16 [%adr:U16(immediate)], %value(register)
 01110101 0000vvvv aaaaaaaa aaaaaaaa
-# 以寄存器 %adr 的值为地址，将寄存器 %value 的低 8 位值写入主内存。
+# 以立即数 %adr 为地址，将寄存器 %value 的低 16 位值写入主内存。
 
 store_32 [%adr(register)], %value(register)
 01100110 0000vvvv 0000aaaa 00000000
-# 以寄存器 %adr 的值为地址，将寄存器 %value 的低 8 位值写入主内存。
+# 以寄存器 %adr 的值为地址，将寄存器 %value 的低 32 位值写入主内存。
 
 store_32 [%adr:U16(immediate)], %value(register)
 01110110 0000vvvv aaaaaaaa aaaaaaaa
-# 以寄存器 %adr 的值为地址，将寄存器 %value 的低 8 位值写入主内存。
+# 以立即数 %adr 为地址，将寄存器 %value 的低 32 位值写入主内存。
 
 pstore [%adr(register)], %value(register)
 01100111 0000vvvv 0000aaaa 00000000
@@ -270,25 +278,31 @@ pstore [%adr(register)], %value(register)
 
 pstore [%adr:U16(immediate)], %value(register)
 01110111 0000vvvv aaaaaaaa aaaaaaaa
-# 以寄存器 %adr 的值为地址，将寄存器 %value 的值写入外存。
+# 以立即数 %adr 为地址，将寄存器 %value 的值写入外存。
 
 mul %a(register), %b(register), %c(register)
 00101100 aaaabbbb 0000cccc 00000000
+# 计算 %b 与 %c 的乘积，将低 32 位写入 %a。
 
 mul %a(register), %b(register), %c:U16(immediate | label)
 00111100 aaaabbbb cccccccc cccccccc
+# 计算 %b 与 %c 的乘积，将低 32 位写入 %a。
 
 div %a(register), %b(register), %c(register)
 00101101 aaaabbbb 0000cccc 00000000
+# 对 %b 和 %c 做无符号除法，将商写入 %a。
 
 div %a(register), %b(register), %c:U16(immediate | label)
 00111101 aaaabbbb cccccccc cccccccc
+# 对 %b 和 %c 做无符号除法，将商写入 %a。
 
 mod %a(register), %b(register), %c(register)
 00101110 aaaabbbb 0000cccc 00000000
+# 对 %b 和 %c 做无符号除法，将余数写入 %a。
 
 mod %a(register), %b(register), %c:U16(immediate | label)
 00111110 aaaabbbb cccccccc cccccccc
+# 对 %b 和 %c 做无符号除法，将余数写入 %a。
 
 
 mov %a(register), %b(register)
@@ -325,11 +339,9 @@ pop %a(register)
 # 将栈顶值弹出并存入寄存器 %a。该指令等价于下列指令序列：   load_32 %a, [sp]   add sp, sp, 4
 
 call %a(label)
-00000111 11110000 00000000 00000000   00110100 11111111 00000000 00010100   00110101 11101110 00000000 00000100   01100110 00001111 00001110 00000000   01011000 00001111 aaaaaaaa aaaaaaaa
+00001000 11110000 00000000 00000000   00110100 11111111 00000000 00010100   00110101 11101110 00000000 00000100   01100110 00001111 00001110 00000000   01011000 00001111 aaaaaaaa aaaaaaaa
 # 调用函数 %a。该指令会重写 flag 寄存器。该指令等价于下列指令序列：   counter flags   add flags, flags, 20   sub sp, sp, 4   store_32 [sp], flags   jmp %a
 
 ret
 01100010 11110000 00001110 00000000   00110100 11101110 00000000 00000100   01001000 00001111 00001111 00000000
 # 返回上次的函数调用点。该指令会重写 flag 寄存器。该指令等价于下列指令序列：   load_32 flags, [sp]   add sp, sp, 4   jmp flags
-
-
