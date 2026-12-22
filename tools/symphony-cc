@@ -33,6 +33,8 @@ def main():
     p.add_argument('--data-base', type=lambda s: int(s, 0), default=0x10000)
     p.add_argument('--clear-bss', action='store_true',
                    help='clear uninitialized globals at startup')
+    p.add_argument('--isa', choices=('events', 'keyboard', 'irq', 'mmu'),
+                   help='target ISA variant (default: events, or irq with --irq/--linux-bflt)')
     p.add_argument('--irq', action='store_true', help='validate against the IRQ ISA')
     p.add_argument('--linux-bflt', action='store_true',
                    help='compile a relocatable Symphony Linux user executable')
@@ -47,6 +49,14 @@ def main():
         p.error('Linux programs use Linux system calls and a separate runtime')
     if args.linux_external_tls and not args.linux_bflt:
         p.error('--linux-external-tls requires --linux-bflt')
+    if args.isa is None:
+        isa_mode = 'irq' if (args.irq or args.linux_bflt) else 'events'
+    else:
+        isa_mode = args.isa
+        if args.irq and isa_mode not in ('irq', 'mmu'):
+            p.error('--irq conflicts with --isa ' + isa_mode)
+        if args.linux_bflt and isa_mode not in ('irq', 'mmu'):
+            p.error('--linux-bflt requires --isa irq or --isa mmu')
     # Generate the correct endian/type layout from the frontend; never patch a
     # little-endian module after its layout-dependent optimizations have run.
     with tempfile.TemporaryDirectory(prefix='symphony-cc-') as tmp:
@@ -62,6 +72,8 @@ def main():
             command.extend(['-I', value])
         if args.linux_bflt:
             command.extend(['-I', str(ROOT / 'include')])
+        if isa_mode in ('keyboard', 'irq'):
+            command.append('-DSYMPHONY_LEGACY_KEYBOARD')
         for value in args.defines:
             command.extend(['-D', value])
         sources = list(args.sources)
@@ -98,8 +110,13 @@ def main():
         subprocess.run(backend_command, check=True)
         # Validate actual encoding/label ranges before delivering an output.
         from symphony_machine import assemble
-        isa = 'spec.irq.isa' if args.irq or args.linux_bflt else 'spec.isa'
-        program = assemble(asm.read_text(), ROOT / 'isa' / isa)
+        isa_files = {
+            'events': 'spec.isa',
+            'keyboard': 'spec.keyboard.isa',
+            'irq': 'spec.irq.isa',
+            'mmu': 'spec.mmu.isa',
+        }
+        program = assemble(asm.read_text(), ROOT / 'isa' / isa_files[isa_mode])
         if args.linux_bflt:
             text = Path(tmp) / 'program.bin'
             text.write_bytes(program.image)

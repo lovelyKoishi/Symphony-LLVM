@@ -35,6 +35,9 @@ enum { SYMPHONY_KEY_UP = 1, SYMPHONY_KEY_RIGHT = 2,
 enum { SYMPHONY_ASCII8 = 0, SYMPHONY_ASCII32 = 1,
        SYMPHONY_PIXEL8 = 2, SYMPHONY_PIXEL32 = 3 };
 
+#ifdef SYMPHONY_LEGACY_KEYBOARD
+uint32_t symphony_keyboard(void);
+#else
 static inline uint32_t symphony_keyboard(void) {
     uint32_t ev = symphony_read_event();
     uint32_t type = SYMPHONY_EVENT_TYPE(ev);
@@ -44,4 +47,5 @@ static inline uint32_t symphony_keyboard(void) {
         return ev & SYMPHONY_KEY_MASK;
     return 0;
 }
+#endif
 #endif

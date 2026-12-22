@@ -38,6 +38,7 @@ class Program:
     symbols: dict[str, int]
     source_map: dict[int, tuple[int, str]]
     canonical: tuple[tuple[int, int], ...]
+    events_isa: bool | None = None
 
 @dataclass
 class Result:
@@ -211,7 +212,8 @@ def assemble(source: str, isa_path=ROOT / 'isa/spec.isa', *, ram_size=RAM_SIZE) 
         bits = ''.join(c if c in '01' else next(fields[c]) for c in form.bits)
         blob = int(bits, 2).to_bytes(len(bits)//8, 'big')
         image[address:address+len(blob)] = blob
-    return Program(bytes(image), symbols, source_map, canonical)
+    events_isa = any(form.regex.fullmatch('read_event r1') for form in forms)
+    return Program(bytes(image), symbols, source_map, canonical, events_isa)
 
 
 def s32(value):
@@ -237,6 +239,7 @@ class Machine:
         self.screen = {}; self.outputs = []; self.events = []
         self.mmu = mmu
         self.irq = irq or mmu
+        self.events_isa = (not self.irq or self.mmu) if program.events_isa is None else program.events_isa
         self.status = self.saved_ie = self.epc = self.cause = 0
         self.tvec = IRQ_VECTOR
         self.badaddr = self.asid = self.tlb_idx = self.tlb_tag = 0
@@ -418,7 +421,7 @@ class Machine:
         result = None
         defer_irq = False
         if mode == 0:
-            if not self.irq or self.mmu:
+            if self.events_isa:
                 if op == 0: pass
                 elif op == 1: result = self.inputs.popleft() if self.inputs else 0
                 elif op == 2:
