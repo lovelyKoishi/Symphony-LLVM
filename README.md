@@ -4,7 +4,7 @@
 
 ## 构建
 
-需要 LLVM 23+ 开发库、相匹配的 Clang、CMake、Ninja、C++17 编译器和 Python 3。
+需要 LLVM 23+ 开发库、相匹配的 Clang 和 `llvm-link`、CMake、Ninja、C++17 编译器和 Python 3。
 
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -21,7 +21,25 @@ python3 tools/symphony-cc examples/arithmetic.c -o build/arithmetic.asm
 python3 tools/symphony_machine.py build/arithmetic.asm --run
 ```
 
-预期输出为 `out: 60 6 2`。也可在 Turing Complete 中使用项目的 [ISA 定义](isa/spec.isa) 打开生成的汇编。运行 `python3 tools/symphony-cc --help` 可查看编译选项。LLVM IR 输入格式见 [后端文档](docs/backend.md)。
+预期输出为 `out: 60 6 2`。也可在 Turing Complete 中使用项目对应的 ISA 定义打开生成的汇编。运行 `python3 tools/symphony-cc --help` 可查看编译选项。LLVM IR 输入格式见 [后端文档](docs/backend.md)。
+
+## 支持的 ISA
+
+工具链内置 4 套 Symphony ISA 定义，可通过 `symphony-cc --isa <名称>` 指定目标 ISA，并用 `symphony_machine.py --isa <路径>` 在参考仿真器中运行验证：
+
+| `--isa` 选项 | ISA 文件 | 输入指令 | 中断 / 特权扩展 | MMU / TLB 扩展 | 说明 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `events`（默认） | [isa/spec.isa](isa/spec.isa) | `read_event`、`set_events` | 无 | 无 | 新版事件输入裸机 ISA，支持键盘与鼠标事件 |
+| `keyboard` | [isa/spec.keyboard.isa](isa/spec.keyboard.isa) | `keyboard` | 无 | 无 | 旧版纯键盘裸机 ISA，兼容原版无事件硬件 |
+| `irq` | [isa/spec.irq.isa](isa/spec.irq.isa) | `keyboard` | `iret`、`trap`、`rdctl`、`wrctl` 及 `CAUSE`–`USP` | 无 | 中断与特权扩展版（`--irq` 默认选择此项） |
+| `mmu` | [isa/spec.mmu.isa](isa/spec.mmu.isa) | `read_event`、`set_events` | 同 `irq` | `BADADDR`、`ASID`、`TLB_IDX`、`TLB_TAG`、`TLB_ENTRY` | 事件输入 + 中断 + MMU 完整扩展版 |
+
+选择旧版纯键盘 ISA 编译并运行的示例：
+
+```bash
+python3 tools/symphony-cc -O1 --isa keyboard --tty examples/typewriter.c -o build/typewriter_kb.asm
+python3 tools/symphony_machine.py --isa isa/spec.keyboard.isa build/typewriter_kb.asm --run --keys 0x141
+```
 
 ## 示例程序
 
@@ -33,7 +51,7 @@ python3 tools/symphony_machine.py build/arithmetic.asm --run
 
 ## 支持范围
 
-支持 32 位以内的整数、指针、数组、结构体、递归和函数指针。运行库提供设备接口、常用 C 库函数、TTY 和 2D 图形。浮点、64 位整数运算、可变参数和完整 libc 尚未支持。
+支持 32 位以内整数、64 位整数（`i64` 存取、算术、位运算、移位、比较及参数/返回值传递）、可变参数（`va_list`）、指针、数组、结构体、递归和函数指针。运行库提供设备接口、常用 C 库函数子集、TTY 和 2D 图形。硬件浮点与完整 libc 尚未支持。
 
 ## 文档
 
