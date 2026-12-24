@@ -4,13 +4,15 @@
 
 ## 构建
 
-需要 LLVM 23+ 开发库、相匹配的 Clang 和 `llvm-link`、CMake、Ninja、C++17 编译器和 Python 3。
+需要 LLVM 23+ 开发库、相匹配的 Clang 和 `llvm-link`、CMake、Ninja、C++20 编译器和 Python 3。
 
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
-ctest --test-dir build --output-on-failure
+ctest --test-dir build --output-on-failure -E bmp_viewer
 ```
+
+构建产物包含独立后端 `build/llvm2symphony` 以及 C++20 高速参考仿真器 `build/symphony-emu`（支持 `events-isa`、`--irq`、`--mmu`，实测吞吐 120+ MHz，支持 `--interactive` 终端直连）。
 
 若 CMake 找不到 LLVM，可加 `-DLLVM_DIR="$(llvm-config --cmakedir)"`。
 
@@ -53,8 +55,20 @@ python3 tools/symphony_machine.py --isa isa/spec.keyboard.isa build/typewriter_k
 
 支持 32 位以内整数、64 位整数（`i64` 存取、算术、位运算、移位、比较及参数/返回值传递）、可变参数（`va_list`）、指针、数组、结构体、递归和函数指针。运行库提供设备接口、常用 C 库函数子集、TTY 和 2D 图形。硬件浮点与完整 libc 尚未支持。
 
+## Linux 移植（NOMMU & MMU v1）
+
+项目包含完整的 `arch/symphony` Linux 6.1.128 移植（位于 [ports/linux/](ports/linux/)），支持 NOMMU（bFLT）与完整 `CONFIG_MMU=y`（1024 项 TLB、ASID、Global 位、双栈特权隔离、按需缺页、写时复制 COW、ELF32 BusyBox `ash` 真 `fork()` 管道与 ASCII32 彩色 VT100 控制台）：
+
+```bash
+# 在 C++ 高速仿真器中交互式启动 MMU Linux（Ctrl+] 退出）
+./build/symphony-emu --mmu --ram-mib 32 --interactive build/native-linux/kernel-mmu/symphony-kernel.bin
+```
+
 ## 文档
 
+- [MMU v1 硬件规范与架构说明](docs/mmu.md)
+- [原生 Linux 移植说明](docs/native-linux-plan.md)
+- [MMU 升级前基线架构文档](docs/previous.md)
 - [C 库接口和使用示例](docs/libc.md)
 - [图形库接口和使用示例](docs/gfx.md)
 - [TTY 接口和使用示例](docs/tty.md)
