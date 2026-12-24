@@ -169,7 +169,7 @@ memory_layout=()
 mmu_mode=false
 if grep -qx 'CONFIG_MMU=y' "$build/.config"; then
     mmu_mode=true
-    memory_layout+=(--vaddr-offset=0x80000000)
+    memory_layout+=(--vaddr-offset=0x80000000 --cond-jmp-reg)
 fi
 if [[ $mode == link-all ]]; then
     if $mmu_mode; then

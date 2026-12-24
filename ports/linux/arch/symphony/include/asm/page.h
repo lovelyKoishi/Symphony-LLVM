@@ -62,7 +62,7 @@ static inline void copy_page(void *to, void *from)
 #define clear_user_page(page, vaddr, pg)	clear_page(page)
 #define copy_user_page(to, from, vaddr, pg)	copy_page(to, from)
 
-#define VM_DATA_DEFAULT_FLAGS	VM_DATA_FLAGS_TSK_EXEC
+#define VM_DATA_DEFAULT_FLAGS	VM_DATA_FLAGS_EXEC
 
 #include <asm-generic/memory_model.h>
 #include <asm-generic/getorder.h>

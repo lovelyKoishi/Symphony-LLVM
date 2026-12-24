@@ -55,6 +55,8 @@ static cl::opt<unsigned> DataBase("data-base", cl::init(0x10000));
 static cl::opt<bool> ClearBSS("clear-bss", cl::desc("clear zero-initialized globals before entry"));
 static cl::opt<bool> FlatUser("flat-user", cl::desc("emit a Symphony Linux bFLT user program"));
 static cl::opt<bool> ElfUser("elf-user", cl::desc("emit a Symphony Linux ELF user program"));
+static cl::opt<bool> CondJmpReg("cond-jmp-reg",
+                                cl::desc("emit register-target conditional jumps (je r11) instead of @112 gate"));
 static cl::opt<bool> FlatExternalTls("flat-external-tls",
                                     cl::desc("let the bFLT C entry install its own TLS block"));
 static cl::opt<S> InitialStack("initial-stack", cl::desc("use this writable global as the startup stack"));
@@ -348,6 +350,10 @@ class Backend {
         }
         if (llvm::is_contained(conditions, op)) {
           codeAddress("r11", target);
+          if (CondJmpReg) {
+            emitRaw(op + " r11");
+            return;
+          }
           // Only immediate branches can test flags. The low-memory stub
           // forwards a taken branch to the full address in r11.
           emitRaw(op + ((FlatUser || VAddrOffset) ? " 112" : " __sym_far_taken"));

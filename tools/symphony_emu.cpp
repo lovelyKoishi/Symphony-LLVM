@@ -261,12 +261,6 @@ struct Machine {
             paddr = (vaddr >= 0xFFFF0000u) ? vaddr : (vaddr & 0x7FFFFFFFu);
             return true;
         }
-        if constexpr (Acc == Access::Exec) {
-            if ((vaddr & 0xFFFFFFE0u) == 0x00000060u) {
-                paddr = vaddr;
-                return true;
-            }
-        }
         const uint32_t idx = (vaddr >> 12) & TLB_MASK;
         const uint32_t tag = tlb_tags[idx];
         const uint32_t entry = tlb_entries[idx];

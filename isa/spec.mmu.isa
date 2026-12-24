@@ -185,43 +185,83 @@ jmp %a:U16(immediate | label)
 01011000 00001111 aaaaaaaa aaaaaaaa
 # 令程序跳转至地址 %a。
 
+je %a(register)
+01000001 00001111 0000aaaa 00000000
+# 若 flags 寄存器中的结果满足 a 等于 b，则令程序跳转至寄存器 %a 指定的地址。
+
 je %a:U16(immediate | label)
 01010001 00001111 aaaaaaaa aaaaaaaa
 # 若 flags 寄存器中的结果满足 a 等于 b，则令程序跳转至地址 %a。
+
+jne %a(register)
+01001001 00001111 0000aaaa 00000000
+# 若 flags 寄存器中的结果满足 a 不等于 b，则令程序跳转至寄存器 %a 指定的地址。
 
 jne %a:U16(immediate | label)
 01011001 00001111 aaaaaaaa aaaaaaaa
 # 若 flags 寄存器中的结果满足 a 不等于 b，则令程序跳转至地址 %a。
 
 
+jb %a(register)
+01000010 00001111 0000aaaa 00000000
+# 若 flags 寄存器中的结果满足 a 小于 b（无符号），则令程序跳转至寄存器 %a 指定的地址。
+
 jb %a:U16(immediate | label)
 01010010 00001111 aaaaaaaa aaaaaaaa
 # 若 flags 寄存器中的结果满足 a 小于 b（无符号），则令程序跳转至地址 %a。
+
+jae %a(register)
+01001010 00001111 0000aaaa 00000000
+# 若 flags 寄存器中的结果满足 a 大于等于 b（无符号），则令程序跳转至寄存器 %a 指定的地址。
 
 jae %a:U16(immediate | label)
 01011010 00001111 aaaaaaaa aaaaaaaa
 # 若 flags 寄存器中的结果满足 a 大于等于 b（无符号），则令程序跳转至地址 %a。
 
+jbe %a(register)
+01000011 00001111 0000aaaa 00000000
+# 若 flags 寄存器中的结果满足 a 小于等于 b（无符号），则令程序跳转至寄存器 %a 指定的地址。
+
 jbe %a:U16(immediate | label)
 01010011 00001111 aaaaaaaa aaaaaaaa
 # 若 flags 寄存器中的结果满足 a 小于等于 b（无符号），则令程序跳转至地址 %a。
+
+ja %a(register)
+01001011 00001111 0000aaaa 00000000
+# 若 flags 寄存器中的结果满足 a 大于 b（无符号），则令程序跳转至寄存器 %a 指定的地址。
 
 ja %a:U16(immediate | label)
 01011011 00001111 aaaaaaaa aaaaaaaa
 # 若 flags 寄存器中的结果满足 a 大于 b（无符号），则令程序跳转至地址 %a。
 
 
+jl %a(register)
+01000100 00001111 0000aaaa 00000000
+# 若 flags 寄存器中的结果满足 a 小于 b（有符号），则令程序跳转至寄存器 %a 指定的地址。
+
 jl %a:U16(immediate | label)
 01010100 00001111 aaaaaaaa aaaaaaaa
 # 若 flags 寄存器中的结果满足 a 小于 b（有符号），则令程序跳转至地址 %a。
+
+jge %a(register)
+01001100 00001111 0000aaaa 00000000
+# 若 flags 寄存器中的结果满足 a 大于等于 b（有符号），则令程序跳转至寄存器 %a 指定的地址。
 
 jge %a:U16(immediate | label)
 01011100 00001111 aaaaaaaa aaaaaaaa
 # 若 flags 寄存器中的结果满足 a 大于等于 b（有符号），则令程序跳转至地址 %a。
 
+jle %a(register)
+01000101 00001111 0000aaaa 00000000
+# 若 flags 寄存器中的结果满足 a 小于等于 b（有符号），则令程序跳转至寄存器 %a 指定的地址。
+
 jle %a:U16(immediate | label)
 01010101 00001111 aaaaaaaa aaaaaaaa
 # 若 flags 寄存器中的结果满足 a 小于等于 b（有符号），则令程序跳转至地址 %a。
+
+jg %a(register)
+01001101 00001111 0000aaaa 00000000
+# 若 flags 寄存器中的结果满足 a 大于 b（有符号），则令程序跳转至寄存器 %a 指定的地址。
 
 jg %a:U16(immediate | label)
 01011101 00001111 aaaaaaaa aaaaaaaa

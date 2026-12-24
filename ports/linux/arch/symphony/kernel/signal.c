@@ -13,6 +13,9 @@
 struct rt_sigframe {
 	siginfo_t info;
 	struct ucontext context;
+#ifdef CONFIG_MMU
+	u32 retcode[2];
+#endif
 };
 
 static int setup_signal_frame(struct ksignal *signal, struct pt_regs *regs)
@@ -44,10 +47,23 @@ static int setup_signal_frame(struct ksignal *signal, struct pt_regs *regs)
 	context.uc_stack.ss_size = current->sas_ss_size;
 	context.uc_stack.ss_flags = current->sas_ss_flags;
 
+#ifdef CONFIG_MMU
+	{
+		/* mov r1, 139 (0x3110008b); trap (0x0c000000) on user stack */
+		static const u32 tramp[2] = { 0x3110008bU, 0x0c000000U };
+
+		if (copy_siginfo_to_user(&frame->info, &signal->info) ||
+		    copy_to_user(&frame->context, &context, sizeof(context)) ||
+		    copy_to_user(frame->retcode, tramp, sizeof(tramp)) ||
+		    put_user((unsigned long)frame->retcode, return_address))
+			return -EFAULT;
+	}
+#else
 	if (copy_siginfo_to_user(&frame->info, &signal->info) ||
 	    copy_to_user(&frame->context, &context, sizeof(context)) ||
 	    put_user(SYMPHONY_SIGRETURN_GATE, return_address))
 		return -EFAULT;
+#endif
 
 	instruction_pointer_set(regs, (unsigned long)signal->ka.sa.sa_handler);
 	user_stack_pointer(regs) = (unsigned long)return_address;

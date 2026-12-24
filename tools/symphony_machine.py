@@ -350,8 +350,6 @@ class Machine:
             if vaddr >= 0xFFFF0000:
                 return vaddr, None
             return vaddr & 0x7FFFFFFF, None
-        if access == 'exec' and (vaddr & 0xFFFFFFE0) == 0x00000060:
-            return vaddr, None
         idx = (vaddr >> 12) & (TLB_SIZE - 1)
         tag = self.tlb_tags[idx]
         entry = self.tlb_entries[idx]

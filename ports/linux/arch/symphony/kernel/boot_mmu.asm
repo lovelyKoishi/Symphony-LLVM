@@ -22,17 +22,6 @@
     or r1, r1, 4096
     jmp r1
 
-@96
-symphony_user_sigreturn_gate:
-    mov r1, 139
-    trap
-    jmp symphony_unhandled_exception
-
-@112
-    ; Shared far conditional branch gate (0x60..0x7F exec-only direct-mapped).
-symphony_user_branch_gate:
-    jmp r11
-
 @128
 symphony_user_return_gate:
     ; Executed in KSEG (0x80000080). r1 = struct pt_regs * at top of kernel stack.
@@ -95,7 +84,7 @@ symphony_exception_vector:
     mov r11, 32768
     lsl r11, r11, 16
     or r11, r11, symphony_save_kernel_sp
-    je 112
+    je r11
     rdctl r1, USP
     mov r11, 32768
     lsl r11, r11, 16
@@ -132,7 +121,7 @@ symphony_after_handler:
     mov r11, 32768
     lsl r11, r11, 16
     or r11, r11, symphony_restore_kernel_frame
-    je 112
+    je r11
     mov r1, sp
     mov r11, 32768
     lsl r11, r11, 16
