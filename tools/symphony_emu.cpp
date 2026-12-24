@@ -112,13 +112,13 @@ struct Machine {
             duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count());
     }
 
-    void init(size_t ram_bytes, bool enable_irq, bool enable_mmu) {
+    void init(size_t ram_bytes, bool enable_irq, bool enable_mmu, bool force_keyboard_isa = false) {
         memory.assign(ram_bytes, 0);
         persistent.assign(1u << 20, 0);
         ram_mask = static_cast<uint32_t>(ram_bytes - 1);
         mmu = enable_mmu;
         irq = enable_irq || enable_mmu;
-        events_isa = (!irq || mmu);
+        events_isa = force_keyboard_isa ? false : (!irq || mmu);
         rt_base_ns = host_now_ns();
         cached_rt_ns = 0;
     }
@@ -720,7 +720,8 @@ struct Machine {
 void print_usage(const char *argv0) {
     std::cerr << "Usage: " << argv0 << " [options] <image.bin>\n"
               << "  --mmu               Enable Symphony MMU v1 (implies --irq)\n"
-              << "  --irq               Enable IRQ mode\n"
+              << "  --irq               Enable IRQ mode (legacy keyboard I/O)\n"
+              << "  --keyboard          Use legacy keyboard-only I/O without IRQ\n"
               << "  --ram-mib N         RAM size in MiB (power of 2, default 32)\n"
               << "  --max-steps N       Max steps (default 200000000, 0 = unlimited)\n"
               << "  --step-ns N         Deterministic ns/step (default 25)\n"
@@ -736,8 +737,8 @@ void print_usage(const char *argv0) {
 }  // namespace
 
 int main(int argc, char **argv) {
-    bool mmu = false, irq = false, realtime = false, dump_screen = false, ansi = false,
-         interactive = false;
+    bool mmu = false, irq = false, keyboard_isa = false, realtime = false, dump_screen = false,
+         ansi = false, interactive = false;
     uint32_t ram_mib = 32;
     uint64_t max_steps = 200000000ULL;
     uint64_t step_ns = 25;
@@ -751,6 +752,7 @@ int main(int argc, char **argv) {
         std::string arg = argv[i];
         if (arg == "--mmu") mmu = true;
         else if (arg == "--irq") irq = true;
+        else if (arg == "--keyboard") keyboard_isa = true;
         else if (arg == "--realtime") realtime = true;
         else if (arg == "--dump-screen") dump_screen = true;
         else if (arg == "--ansi") ansi = true;
@@ -798,7 +800,7 @@ int main(int argc, char **argv) {
         std::cerr << "Image (" << image.size() << " bytes) exceeds RAM (" << ram_bytes << ")\n";
         return 1;
     }
-    m.init(ram_bytes, irq, mmu);
+    m.init(ram_bytes, irq, mmu, keyboard_isa);
     m.step_ns = step_ns;
     m.realtime = realtime;
     std::memcpy(m.memory.data(), image.data(), image.size());
