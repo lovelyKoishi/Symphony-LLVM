@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: GPL-2.0-only
+generic-y += cache.h
+generic-y += cmpxchg.h
+generic-y += extable.h
+generic-y += flat.h
+generic-y += string.h
+generic-y += tlb.h
+generic-y += user.h

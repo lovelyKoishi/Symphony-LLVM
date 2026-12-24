@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+config SYMPHONY
+	def_bool y
+	select ARCH_32BIT_OFF_T
+	select ARCH_HAS_BINFMT_FLAT if !MMU
+	select BINFMT_FLAT_NO_DATA_START_OFFSET if BINFMT_FLAT
+	select ARCH_NO_PREEMPT
+	select ARCH_NO_SWAP
+	select GENERIC_ATOMIC64
+	select GENERIC_CLOCKEVENTS
+	select GENERIC_CPU_DEVICES
+	select GENERIC_CSUM
+	select GENERIC_HWEIGHT
+	select GENERIC_IRQ_SHOW
+	select MMU_GATHER_NO_RANGE if MMU
+	select NO_DMA
+	select THREAD_INFO_IN_TASK
+	select TTY
+	select UACCESS_MEMCPY
+
+config CPU_BIG_ENDIAN
+	def_bool y
+
+config MMU
+	bool "MMU-based Paged Memory Management Support"
+	default n
+	help
+	  Enable Symphony MMU v1 (4 KiB paging with software-refilled 1024-entry
+	  TLB, ASID isolation, and 0x80000000+ KSEG direct-mapped kernel space).
+
+config 64BIT
+	def_bool n
+
+config NR_CPUS
+	int
+	default 1
+
+config GENERIC_CALIBRATE_DELAY
+	def_bool y
+
+config GENERIC_CSUM
+	bool
+
+config GENERIC_HWEIGHT
+	bool
+
+config NO_IOPORT_MAP
+	def_bool y
+
+config SYMPHONY_RAM_MIB
+	int "Installed RAM size (MiB)"
+	range 2 4095
+	default 16
+	help
+	  RAM starts at physical address zero. Set this to the size exposed
+	  by the circuit or emulator. The default matches the reference emulator.
+
+config SYMPHONY_CONSOLE_ASCII32
+	bool "Use an ASCII32 console"
+	help
+	  Store each console character with its own RGB332 foreground and
+	  background. The keyboard and Linux TTY line discipline are shared
+	  with the ASCII8 console.
+
+source "kernel/Kconfig.hz"

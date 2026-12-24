@@ -54,6 +54,7 @@ static cl::opt<S> ExceptionHandler("exception-handler",
 static cl::opt<unsigned> DataBase("data-base", cl::init(0x10000));
 static cl::opt<bool> ClearBSS("clear-bss", cl::desc("clear zero-initialized globals before entry"));
 static cl::opt<bool> FlatUser("flat-user", cl::desc("emit a Symphony Linux bFLT user program"));
+static cl::opt<bool> ElfUser("elf-user", cl::desc("emit a Symphony Linux ELF user program"));
 static cl::opt<bool> FlatExternalTls("flat-external-tls",
                                     cl::desc("let the bFLT C entry install its own TLS block"));
 static cl::opt<S> InitialStack("initial-stack", cl::desc("use this writable global as the startup stack"));
@@ -251,7 +252,8 @@ class Backend {
     codeAddresses[s] = codeSize;
     O << s << ":\n";
   }
-  bool wideCode() const { return FlatUser || DataBase > 65536 || VAddrOffset != 0; }
+  bool linuxUser() const { return FlatUser || ElfUser; }
+  bool wideCode() const { return linuxUser() || DataBase > 65536 || VAddrOffset != 0; }
   void startTls() {
     // mmap2(NULL, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0).
     imm("r1", 222);
@@ -267,7 +269,8 @@ class Backend {
     emit("mov r8, r1");
     if (tlsDataSize) {
       imm("r2", tlsTemplate);
-      emit("add r2, r2, r10");
+      if (FlatUser)
+        emit("add r2, r2, r10");
       imm("r3", tlsDataSize);
       label("__sym_tls_copy");
       emit("load_8 r4, [r2]");
@@ -551,21 +554,23 @@ class Backend {
       deferredImmediate(r, c);
       return;
     }
-    if (auto *c = dyn_cast<Constant>(v); FlatUser && c) {
+    if (auto *c = dyn_cast<Constant>(v); linuxUser() && c) {
       if (auto offset = tlsOffset(c)) {
         imm(r, *offset);
         emit("add " + r + ", " + r + ", r9");
         return;
       }
-      unsigned bits = width(c->getType());
-      int terms = flatBaseTerms(c, bits);
-      if (terms) {
-        if (terms != 1 && terms != -1)
-          fail("unsupported runtime bFLT base coefficient: " + str(c));
-        imm(r, constant(c));
-        emit(S(terms > 0 ? "add " : "sub ") + r + ", " + r + ", r10");
-        normalize(r, bits);
-        return;
+      if (FlatUser) {
+        unsigned bits = width(c->getType());
+        int terms = flatBaseTerms(c, bits);
+        if (terms) {
+          if (terms != 1 && terms != -1)
+            fail("unsupported runtime bFLT base coefficient: " + str(c));
+          imm(r, constant(c));
+          emit(S(terms > 0 ? "add " : "sub ") + r + ", " + r + ", r10");
+          normalize(r, bits);
+          return;
+        }
       }
     }
     if (auto *e = dyn_cast<ConstantExpr>(v); e && e->isCast()) {
@@ -1009,14 +1014,14 @@ class Backend {
     case Intrinsic::prefetch:
       return true;
     case Intrinsic::thread_pointer:
-      if (!FlatUser)
+      if (!linuxUser())
         return false;
       emit("mov r1, r9");
       save(&i);
       return true;
     case Intrinsic::threadlocal_address: {
       auto *address = dyn_cast<Constant>(i.getArgOperand(0));
-      if (!FlatUser || !address || !tlsOffset(address))
+      if (!linuxUser() || !address || !tlsOffset(address))
         return false;
       load(address, "r1");
       save(&i);
@@ -1324,35 +1329,35 @@ class Backend {
     label(done);
   }
   bool device(const CallBase &i, StringRef n) {
-    if (FlatUser && n == "symphony_linux_clone") {
+    if (linuxUser() && n == "symphony_linux_clone") {
       linuxClone(i);
       return true;
     }
-    if (FlatUser && (n == "symphony_linux_setjmp" || n == "symphony_linux_longjmp" ||
-                     n == "setjmp" || n == "_setjmp" || n == "longjmp" || n == "_longjmp"))
+    if (linuxUser() && (n == "symphony_linux_setjmp" || n == "symphony_linux_longjmp" ||
+                        n == "setjmp" || n == "_setjmp" || n == "longjmp" || n == "_longjmp"))
       return linuxJump(i, n);
-    if (FlatUser && n == "symphony_linux_thread_pointer") {
+    if (linuxUser() && n == "symphony_linux_thread_pointer") {
       if (!i.arg_empty() || !i.getType()->isPointerTy())
         fail("invalid symphony_linux_thread_pointer signature");
       emit("mov r1, r9");
       save(&i);
       return true;
     }
-    if (FlatUser && (n == "symphony_linux_tls_template" ||
-                     n == "symphony_linux_tls_data_size" ||
-                     n == "symphony_linux_tls_size")) {
+    if (linuxUser() && (n == "symphony_linux_tls_template" ||
+                        n == "symphony_linux_tls_data_size" ||
+                        n == "symphony_linux_tls_size")) {
       bool pointer = n == "symphony_linux_tls_template";
       if (!i.arg_empty() || (pointer ? !i.getType()->isPointerTy() :
                                        !i.getType()->isIntegerTy(32)))
         fail("invalid static TLS accessor signature: " + n.str());
       imm("r1", pointer ? tlsTemplate :
                 n == "symphony_linux_tls_data_size" ? tlsDataSize : tlsSize);
-      if (pointer && tlsDataSize)
+      if (FlatUser && pointer && tlsDataSize)
         emit("add r1, r1, r10");
       save(&i);
       return true;
     }
-    if (FlatUser && n == "symphony_linux_syscall") {
+    if (linuxUser() && n == "symphony_linux_syscall") {
       if (i.arg_size() != 7 || !i.getType()->isIntegerTy(32))
         fail("invalid symphony_linux_syscall signature");
       for (unsigned a = 0; a < i.arg_size(); ++a) {
@@ -2404,7 +2409,7 @@ class Backend {
         mustSpill.insert(v);
     // Optimistic graph coloring: simplify low-degree nodes first; when under
     // pressure, prefer spilling values with low loop-weighted use cost.
-    const unsigned registerCount = FlatUser ? 2 : wideCode() ? 4 : 5;
+    const unsigned registerCount = linuxUser() ? 2 : wideCode() ? 4 : 5;
     Live remaining;
     for (unsigned n = 0; n < values.size(); ++n)
       if (!mustSpill.count(n))
@@ -2626,7 +2631,7 @@ public:
       : M(m), DL(m.getDataLayout()), codeSize(VAddrOffset + CodeBase),
         dataEnd(VAddrOffset + DataBase) {}
   S run(ArrayRef<SectionRule> rules, const std::set<StringRef> &mappedSections) {
-    bool zeroStorage = ClearBSS || FlatUser;
+    bool zeroStorage = ClearBSS || linuxUser();
     if (DL.isLittleEndian() || DL.getPointerSizeInBits() != 32)
       fail("input IR must have a big-endian, 32-bit-pointer DataLayout; use "
            "symphony-cc instead of host clang");
@@ -2637,8 +2642,13 @@ public:
     if (FlatUser && (CodeBase || DataBase % 32 || ClearBSS ||
                      !InitialStack.empty() || UserReturnVector || !ExceptionHandler.empty()))
       fail("bFLT requires code-base zero, a 32-byte aligned data-base and the Linux entry stack");
-    if (FlatExternalTls && !FlatUser)
-      fail("flat-external-tls requires flat-user");
+    if (FlatUser && ElfUser)
+      fail("flat-user and elf-user are mutually exclusive");
+    if (ElfUser && (!VAddrOffset || CodeBase || ClearBSS ||
+                    !InitialStack.empty() || UserReturnVector || !ExceptionHandler.empty()))
+      fail("elf-user requires nonzero --vaddr-offset, code-base zero, and the Linux entry stack");
+    if (FlatExternalTls && !linuxUser())
+      fail("flat-external-tls requires flat-user or elf-user");
     if (UserReturnVector &&
         (UserReturnVector % 4 || UserReturnVector >= CodeBase ||
          UserReturnVector > 65535))
@@ -2652,7 +2662,7 @@ public:
     auto *entry = entrySymbol
         ? dyn_cast<Function>(entrySymbol->stripPointerCastsAndAliases())
         : nullptr;
-    bool processArgs = FlatUser && entry && entry->arg_size() == 3 &&
+    bool processArgs = linuxUser() && entry && entry->arg_size() == 3 &&
                        entry->getArg(0)->getType()->isIntegerTy(32) &&
                        entry->getArg(1)->getType()->isPointerTy() &&
                        entry->getArg(2)->getType()->isPointerTy();
@@ -2735,7 +2745,7 @@ public:
       return std::max(DL.getABITypeAlign(g.getValueType()).value(),
                       g.getAlign().valueOrOne().value());
     };
-    if (FlatUser) {
+    if (linuxUser()) {
       uint64_t offset = 0;
       for (bool zero : {false, true}) {
         for (auto &g : M.globals()) {
@@ -2897,7 +2907,7 @@ public:
       }
       placeSection(readOnly, readOnlyData);
       placeSection(writable, writableData);
-      if (FlatUser)
+      if (linuxUser())
         dataEnd = aligned(dataEnd, 4);
       bssStart = placeSection(zero, bssData);
     } else if (zeroStorage) {
@@ -2905,7 +2915,7 @@ public:
         if (!addresses.count(&g) &&
             (!g.hasInitializer() || !g.getInitializer()->isNullValue()))
           allocateGlobal(g);
-      if (FlatUser)
+      if (linuxUser())
         dataEnd = aligned(dataEnd, 4);
       bssStart = dataEnd;
       for (auto &g : M.globals())
@@ -2931,7 +2941,7 @@ public:
     if (imageEnd && (codeSymbols.count(imageEnd) ||
                      !addresses.emplace(imageEnd, dataEnd).second))
       fail("image-end-symbol conflicts with a section boundary");
-    if (FlatUser)
+    if (linuxUser())
       initialStackBytes = 8192;
     data.resize((zeroStorage ? bssStart : dataEnd) - (VAddrOffset + DataBase), 0);
     O << "; Symphony LLVM backend 0.1. Big endian, 32-bit values/pointers.\n";
@@ -2939,8 +2949,9 @@ public:
       O << "@" << CodeBase << "\n";
     textLabel(normalText.start);
     label("__sym_start");
-    if (FlatUser) {
-      emit("counter r10");
+    if (linuxUser()) {
+      if (FlatUser)
+        emit("counter r10");
       if (tlsSize && !FlatExternalTls)
         startTls();
       if (processArgs) {
@@ -2965,7 +2976,7 @@ public:
       emit("jb __sym_clear_bss");
     }
     emit("call " + functions.at(entry));
-    if (FlatUser) {
+    if (linuxUser()) {
       emit("mov r2, r1");
       emit("mov r1, 94");
       emit("trap");
@@ -2980,11 +2991,11 @@ public:
       emit("jmp __sym_halt");
     }
     label("__sym_trap");
-    if (FlatUser)
+    if (linuxUser())
       emit("jmp __sym_trap");
     else
       emitRaw("jmp __sym_trap");
-    if (wideCode() && !FlatUser && !VAddrOffset) {
+    if (wideCode() && !linuxUser() && !VAddrOffset) {
       label("__sym_far_taken");
       emitRaw("jmp r11");
     }
@@ -3064,6 +3075,9 @@ public:
       O << "; bflt-layout " << DataBase << ' ' << bssStart << ' ' << dataEnd << '\n';
       for (uint32_t offset : flatRelocations)
         O << "; bflt-reloc " << offset << '\n';
+    }
+    if (ElfUser) {
+      O << "; elf-layout " << VAddrOffset << ' ' << bssStart << ' ' << dataEnd << '\n';
     }
     S assembly = O.str();
     if (addressFixups.empty())

@@ -292,8 +292,10 @@ class Machine:
         if not self.in_irq and not self.mmu:
             raise ValueError('iret outside an exception')
         if self.use_ksp:
-            self._swap_sp()
-        self.in_irq = self.use_ksp = False
+            if not self.mmu or (self.status & STATUS_PUSER):
+                self._swap_sp()
+                self.use_ksp = False
+        self.in_irq = False
         if self.mmu:
             ie = IRQ_ENABLE if (self.status & STATUS_PIE) else 0
             user = STATUS_USER if (self.status & STATUS_PUSER) else 0

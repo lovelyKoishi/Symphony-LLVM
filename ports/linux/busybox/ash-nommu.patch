@@ -1,0 +1,315 @@
+diff -urN a/shell/Config.src b/shell/Config.src
+--- a/shell/Config.src
++++ b/shell/Config.src
+@@ -5,6 +5,15 @@
+ 
+ menu "Shells"
+ 
++config ASH_NOMMU
++	bool "Experimental ash on NOMMU"
++	depends on NOMMU
++	default n
++	help
++	Enable the in-process builtins and the posix_spawn path for
++	foreground external commands. Shell evaluation in a forked
++	child remains unavailable.
++
+ 
+ choice
+ 	prompt "Choose which shell is aliased to 'sh' name"
+@@ -15,7 +24,7 @@
+ 
+ # note: cannot use "select ASH" here, it breaks "make allnoconfig"
+ config SH_IS_ASH
+-	depends on !NOMMU
++	depends on !NOMMU || ASH_NOMMU
+ 	bool "ash"
+ 	select SHELL_ASH
+ 	help
+@@ -57,7 +66,7 @@
+ 	"bash" as a supported applet name.
+ 
+ config BASH_IS_ASH
+-	depends on !NOMMU
++	depends on !NOMMU || ASH_NOMMU
+ 	bool "ash"
+ 	select SHELL_ASH
+ 	help
+diff -urN a/shell/ash.c b/shell/ash.c
+--- a/shell/ash.c
++++ b/shell/ash.c
+@@ -17,12 +17,12 @@
+  */
+ //config:config SHELL_ASH
+ //config:	bool #hidden option
+-//config:	depends on !NOMMU
++//config:	depends on !NOMMU || ASH_NOMMU
+ //config:
+ //config:config ASH
+ //config:	bool "ash (80 kb)"
+ //config:	default y
+-//config:	depends on !NOMMU
++//config:	depends on !NOMMU || ASH_NOMMU
+ //config:	select SHELL_ASH
+ //config:	help
+ //config:	The most complete and most pedantically correct shell included with
+@@ -31,9 +31,7 @@
+ //config:	(written by Kenneth Almquist) from NetBSD.
+ //config:
+ //config:# ash options
+-//config:# note: Don't remove !NOMMU part in the next line; it would break
+-//config:# menuconfig's indenting.
+-//config:if !NOMMU && (SHELL_ASH || ASH || SH_IS_ASH || BASH_IS_ASH)
++//config:if (!NOMMU || ASH_NOMMU) && (SHELL_ASH || ASH || SH_IS_ASH || BASH_IS_ASH)
+ //config:
+ //config:config ASH_OPTIMIZE_FOR_SIZE
+ //config:	bool "Optimize for size instead of speed"
+@@ -75,7 +73,7 @@
+ //config:config ASH_JOB_CONTROL
+ //config:	bool "Job control"
+ //config:	default y
+-//config:	depends on SHELL_ASH
++//config:	depends on SHELL_ASH && !NOMMU
+ //config:
+ //config:config ASH_ALIAS
+ //config:	bool "Alias support"
+@@ -195,7 +193,7 @@
+ 
+ #define PROFILE 0
+ 
+-#define JOBS ENABLE_ASH_JOB_CONTROL
++#define JOBS (ENABLE_ASH_JOB_CONTROL && BB_MMU)
+ 
+ #include <fnmatch.h>
+ #include <sys/times.h>
+@@ -317,7 +315,10 @@
+ #endif
+ 
+ #if !BB_MMU
+-# error "Do not even bother, ash will not run on NOMMU machine"
++# if !ENABLE_ASH_NOMMU
++#  error "NOMMU ash requires CONFIG_ASH_NOMMU"
++# endif
++# include <spawn.h>
+ #endif
+ 
+ /* ============ Hash table sizes. Configurable. */
+@@ -5333,7 +5334,13 @@
+ 	int pid;
+ 
+ 	TRACE(("forkshell(%%%d, %p, %d) called\n", jobno(jp), n, mode));
++#if BB_MMU
+ 	pid = fork();
++#else
++	/* Evaluating an existing shell context requires fork semantics. */
++	errno = ENOSYS;
++	pid = -1;
++#endif
+ 	if (pid < 0) {
+ 		TRACE(("Fork failed, errno=%d", errno));
+ 		if (jp)
+@@ -8264,11 +8271,27 @@
+ 
+ 
+ static void
+-tryexec(IF_FEATURE_SH_STANDALONE(int applet_no,) const char *cmd, char **argv, char **envp)
++exec_or_spawn(const char *cmd, char **argv, char **envp, pid_t *pid)
++{
++#if !BB_MMU
++	if (pid) {
++		errno = posix_spawn(pid, cmd, NULL, NULL, argv, envp);
++		return;
++	}
++#endif
++	execve(cmd, argv, envp);
++}
++
++static void
++tryexec(IF_FEATURE_SH_STANDALONE(int applet_no,) const char *cmd, char **argv,
++		char **envp, pid_t *pid)
+ {
++	char *original_arg0 = argv[0];
++	int script = 0;
++
+ #if ENABLE_FEATURE_SH_STANDALONE
+ 	if (applet_no >= 0) {
+-		if (APPLET_IS_NOEXEC(applet_no)) {
++		if (!pid && APPLET_IS_NOEXEC(applet_no)) {
+ 			clearenv();
+ 			while (*envp)
+ 				putenv(*envp++);
+@@ -8276,7 +8299,9 @@
+ 			run_noexec_applet_and_exit(applet_no, cmd, argv);
+ 		}
+ 		/* re-exec ourselves with the new arguments */
+-		execve(bb_busybox_exec_path, argv, envp);
++		exec_or_spawn(bb_busybox_exec_path, argv, envp, pid);
++		if (pid && !errno)
++			return;
+ 		/* If they called chroot or otherwise made the binary no longer
+ 		 * executable, fall through */
+ 	}
+@@ -8285,13 +8310,13 @@
+  repeat:
+ #ifdef SYSV
+ 	do {
+-		execve(cmd, argv, envp);
++		exec_or_spawn(cmd, argv, envp, pid);
+ 	} while (errno == EINTR);
+ #else
+-	execve(cmd, argv, envp);
++	exec_or_spawn(cmd, argv, envp, pid);
+ #endif
+ 
+-	if (cmd != bb_busybox_exec_path && errno == ENOEXEC) {
++	if (!script && cmd != bb_busybox_exec_path && errno == ENOEXEC) {
+ 		/* Run "cmd" as a shell script:
+ 		 * http://pubs.opengroup.org/onlinepubs/9699919799/utilities/V3_chap02.html
+ 		 * "If the execve() function fails with ENOEXEC, the shell
+@@ -8315,22 +8340,24 @@
+ 		 */
+ 		argv--;
+ 		argv[0] = (char*) "ash";
++		script = 1;
+ 		goto repeat;
+ 	}
++	if (script)
++		argv[1] = original_arg0;
+ }
+ 
+ /*
+- * Exec a program.  Never returns.  If you change this routine, you may
++ * Look up and launch an external program. If you change this routine, you may
+  * have to change the find_command routine as well.
+  * argv[-1] must exist and be writable! See tryexec() for why.
+  */
+-static void shellexec(char *prog, char **argv, const char *path, int idx) NORETURN;
+-static void shellexec(char *prog, char **argv, const char *path, int idx)
++static int
++launch_command(char *prog, char **argv, const char *path, int idx, pid_t *pid)
+ {
+ 	char *cmdname;
+ 	int e;
+ 	char **envp;
+-	int exerrno;
+ 	int applet_no = -1; /* used only by FEATURE_SH_STANDALONE */
+ 
+ 	envp = listvars(VEXPORT, VUNSET, /*strlist:*/ NULL, /*end:*/ NULL);
+@@ -8339,7 +8366,9 @@
+ 	 || (applet_no = find_applet_by_name(prog)) >= 0
+ #endif
+ 	) {
+-		tryexec(IF_FEATURE_SH_STANDALONE(applet_no,) prog, argv, envp);
++		tryexec(IF_FEATURE_SH_STANDALONE(applet_no,) prog, argv, envp, pid);
++		if (pid && !errno)
++			return 0;
+ 		if (applet_no >= 0) {
+ 			/* We tried execing ourself, but it didn't work.
+ 			 * Maybe /proc/self/exe doesn't exist?
+@@ -8354,32 +8383,47 @@
+ 		while (padvance(&path, argv[0]) >= 0) {
+ 			cmdname = stackblock();
+ 			if (--idx < 0 && pathopt == NULL) {
+-				tryexec(IF_FEATURE_SH_STANDALONE(-1,) cmdname, argv, envp);
++				tryexec(IF_FEATURE_SH_STANDALONE(-1,) cmdname, argv, envp, pid);
++				if (pid && !errno)
++					return 0;
+ 				if (errno != ENOENT && errno != ENOTDIR)
+ 					e = errno;
+ 			}
+ 		}
+ 	}
+ 
+-	/* Map to POSIX errors */
++	return e;
++}
++
++static int exec_status(int e)
++{
+ 	switch (e) {
+-	default:
+-		exerrno = 126;
+-		break;
+ 	case ELOOP:
+ 	case ENAMETOOLONG:
+ 	case ENOENT:
+ 	case ENOTDIR:
+-		exerrno = 127;
+-		break;
++		return 127;
++	default:
++		return 126;
+ 	}
+-	exitstatus = exerrno;
++}
++
++static void exec_error(const char *prog, int e) NORETURN;
++static void exec_error(const char *prog, int e)
++{
++	exitstatus = exec_status(e);
+ 	TRACE(("shellexec failed for %s, errno %d, suppress_int %d\n",
+ 		prog, e, suppress_int));
+ 	ash_msg_and_raise(EXEND, "%s: %s", prog, errmsg(e, "not found"));
+ 	/* NOTREACHED */
+ }
+ 
++static void shellexec(char *prog, char **argv, const char *path, int idx) NORETURN;
++static void shellexec(char *prog, char **argv, const char *path, int idx)
++{
++	exec_error(prog, launch_command(prog, argv, path, idx, NULL));
++}
++
+ static void
+ printentry(struct tblentry *cmdp)
+ {
+@@ -10604,6 +10648,19 @@
+ 			INT_OFF;
+ 			get_tty_state();
+ 			jp = makejob(/*cmd,*/ 1);
++#if !BB_MMU
++			pid_t pid;
++			int error = launch_command(argv[0], argv, path, cmdentry.u.index, &pid);
++			if (error) {
++				freejob(jp);
++				jp = NULL;
++				exitstatus = exec_status(error);
++				ash_msg("%s: %s", argv[0], errmsg(error, "not found"));
++				break;
++			}
++			forkparent(jp, cmd, FORK_FG, pid);
++			break;
++#else
+ 			if (forkshell(jp, cmd, FORK_FG) != 0) {
+ 				/* parent */
+ 				break;
+@@ -10611,6 +10668,7 @@
+ 			/* child */
+ 			FORCE_INT_ON;
+ 			/* fall through to exec'ing external program */
++#endif
+ 		}
+ 		shellexec(argv[0], argv, path, cmdentry.u.index);
+ 		/* NOTREACHED */
+--- a/include/libbb.h
++++ b/include/libbb.h
+@@ -2330,7 +2330,7 @@
+ {
+ 	void *pp;
+ 	asm volatile (
+-		"# forget that p points to const"
++		"" /* Forget that p points to const. */
+ 		: /*outputs*/ "=r" (pp)
+ 		: /*inputs*/ "0" (p)
+ 	);
+--- a/libbb/lineedit.c
++++ b/libbb/lineedit.c
+@@ -2484,7 +2484,8 @@
+ 	n = get_termios_and_make_raw(STDIN_FILENO, &new_settings, &initial_settings, 0
+ 		| TERMIOS_CLEAR_ISIG /* turn off INTR (ctrl-C), QUIT, SUSP */
+ 	);
+-	if (n != 0 || (initial_settings.c_lflag & (ECHO|ICANON)) == ICANON) {
++	if ((ENABLE_ASH_NOMMU && is_TERM_dumb()) ||
++	    n != 0 || (initial_settings.c_lflag & (ECHO|ICANON)) == ICANON) {
+ 		/* Happens when e.g. stty -echo was run before.
+ 		 * But if ICANON is not set, we don't come here.
+ 		 * (example: interactive python ^Z-backgrounded,
