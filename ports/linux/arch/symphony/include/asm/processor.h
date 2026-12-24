@@ -7,7 +7,8 @@
 
 #ifdef CONFIG_MMU
 #define TASK_SIZE		0x60000000UL
-#define TASK_UNMAPPED_BASE	(TASK_SIZE / 3)
+/* Place mmap/TLS at TLB indices 512..767, disjoint from text/data (16..511) and stack (768..1023). */
+#define TASK_UNMAPPED_BASE	0x20200000UL
 #else
 #define TASK_SIZE		(~0UL)
 #define TASK_UNMAPPED_BASE	0

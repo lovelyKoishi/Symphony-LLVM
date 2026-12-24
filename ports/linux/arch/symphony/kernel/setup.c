@@ -49,6 +49,8 @@ void __init setup_arch(char **cmdline)
 	set_max_mapnr(max_low_pfn);
 	high_memory = __va(memory_end);
 #ifdef CONFIG_MMU
+	/* Keep user stack in TLB indices 768..1023 so direct-mapped unified TLB never livelocks with text. */
+	randomize_va_space = 0;
 	paging_init();
 #else
 	{
